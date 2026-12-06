@@ -47,8 +47,8 @@ class RegisteredUserController extends Controller
 
         event(new Registered($user));
 
-        Auth::guard('admin')->login($user);
-
-        return redirect(RouteServiceProvider::ADMIN_HOME);
+        // ログイン中の管理者が別の管理者を作成するため、作成者のログインはそのまま維持する
+        return redirect(RouteServiceProvider::ADMIN_HOME)
+            ->with(['message' => '新しい管理者「' . $user->name . '」を登録しました。', 'status' => 'info']);
     }
 }
