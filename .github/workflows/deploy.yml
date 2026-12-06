@@ -24,7 +24,8 @@ jobs:
     runs-on: ubuntu-latest
     # Skips quietly until the AWS side exists and the repo variables are set.
     if: ${{ vars.AWS_ROLE_ARN != '' }}
-    environment: production
+    # No `environment:` here on purpose: it would change the OIDC subject to
+    # "repo:<owner>/<repo>:environment:<name>", which the AWS role doesn't trust.
     steps:
       - uses: actions/checkout@v4
 
