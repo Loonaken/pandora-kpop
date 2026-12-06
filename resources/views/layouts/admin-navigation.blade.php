@@ -58,6 +58,10 @@
                             プロフィール
                         </x-dropdown-link>
 
+                        <x-dropdown-link :href="route('admin.register')">
+                            新規管理者登録
+                        </x-dropdown-link>
+
                         <x-dropdown-link :href="url('/dashboard')" >
                             ユーザーページ
                         </x-dropdown-link>
@@ -129,6 +133,9 @@
                 </x-responsive-nav-link>
                 <x-responsive-nav-link :href="route('admin.profile.edit')">
                     プロフィール
+                </x-responsive-nav-link>
+                <x-responsive-nav-link :href="route('admin.register')">
+                    新規管理者登録
                 </x-responsive-nav-link>
 
                 <!-- Authentication -->

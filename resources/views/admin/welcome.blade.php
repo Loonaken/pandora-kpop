@@ -51,12 +51,8 @@
                                             <div class="fix w-32 md:w-40 border-2 border-gray-300 p-4 mx-auto text-center hover:bg-yellow-200 transition-colors duration-300 ease-in-out">
                                                 <a href="{{ route('admin.login') }}" >管理者ログイン</a>
                                             </div>
-                                        @if (Route::has('admin.register'))
-                                            <div class="fix w-32 md:w-40 border-2 border-gray-300 p-4 mx-auto text-center hover:bg-yellow-200 transition-colors duration-300 ease-in-out">
-                                            <a href="{{ route('admin.register') }}" >新規管理者登録</a>
-                                            </div>
+                                        {{-- 新規管理者登録はログイン後のメニューから行う --}}
                                         </div>
-                                        @endif
                                     @endauth
                                     @endif
                                 </div>

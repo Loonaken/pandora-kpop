@@ -92,11 +92,15 @@ Route::middleware('auth:admin')->group(function () {
 });
 
 
-Route::middleware('guest')->group(function () {
+// 新規管理者登録はログイン済みの管理者のみ（公開サイトで誰でも管理者になれないようにする）
+Route::middleware('auth:admin')->group(function () {
     Route::get('register', [RegisteredUserController::class, 'create'])
                 ->name('register');
 
     Route::post('register', [RegisteredUserController::class, 'store']);
+});
+
+Route::middleware('guest')->group(function () {
 
     Route::get('login', [AuthenticatedSessionController::class, 'create'])
                 ->name('login');
