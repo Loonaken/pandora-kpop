@@ -53,11 +53,22 @@ CloudShell is a terminal inside the AWS console that is already logged in as you
 access keys on your PC. Click the **`>_` icon** in the console's top bar, then run:
 
 ```bash
-sudo dnf install -y dnf-plugins-core
-sudo dnf config-manager --add-repo https://rpm.releases.hashicorp.com/AmazonLinux/hashicorp.repo
-sudo dnf install -y terraform
+# Install Terraform into your home folder (CloudShell keeps it between sessions)
+mkdir -p ~/bin && cd ~/bin
+curl -sLo tf.zip https://releases.hashicorp.com/terraform/1.9.8/terraform_1.9.8_linux_amd64.zip
+unzip -o tf.zip terraform && rm tf.zip
+export PATH=$HOME/bin:$PATH
+
+# CloudShell's home folder is only 1 GB and the AWS provider plugin is bigger,
+# so keep Terraform's plugin cache in /tmp (your state file stays in your home folder)
+echo 'export TF_DATA_DIR=/tmp/tfdata' >> ~/.bashrc
+export TF_DATA_DIR=/tmp/tfdata
+cd ~
 terraform -version
 ```
+
+> `/tmp` is cleared when CloudShell restarts. If you come back later and Terraform complains about
+> missing plugins, run `terraform init` again in the `infra` folder.
 
 ## Step 3: Create the AWS resources with Terraform (~15 min, mostly waiting for RDS)
 
@@ -137,6 +148,7 @@ Put this URL in the README and on your CV.
 | Deploy step fails | The workflow log prints the server's output; or connect with Session Manager and run `sudo docker logs app` |
 | 502/504 from CloudFront | Container not running: Session Manager → `sudo docker ps -a`, `sudo docker logs app` |
 | Images don't show | Check the S3 bucket has `storage/songs/...` objects |
+| `no space left on device` during `terraform init` | `rm -rf .terraform`, `export TF_DATA_DIR=/tmp/tfdata`, then `terraform init` again (see step 2) |
 | `EntityAlreadyExists` for the OIDC provider | Set `create_github_oidc_provider = false` in `terraform.tfvars` |
 
 ## Step 9: Delete everything (stop all charges)
