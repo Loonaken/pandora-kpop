@@ -93,7 +93,10 @@ When it finishes it prints `site_url` and `github_variables`. Keep this tab open
 > Terraform remembers what it created in `terraform.tfstate` inside this CloudShell folder. Don't delete
 > the folder. (A good "next step" to mention in interviews: move the state to an S3 backend.)
 
-If you set `budget_alert_email`, AWS sends you a confirmation email; click the link in it.
+If you set `budget_alert_email`, you also get a **cost safety net**: an email at 80% of `monthly_budget_usd`,
+and at 100% AWS **automatically stops the EC2 server** (site offline until you start it again in the EC2 console).
+AWS has no hard spending cap, so this is the closest thing to one. Billing data lags a few hours, and the disks and
+public IP still cost ~$6/month while stopped. Set `stop_server_at_budget = false` if you only want emails.
 
 ## Step 4: Connect GitHub to AWS (~3 min)
 
@@ -155,6 +158,7 @@ Put this URL in the README and on your CV.
 | 502/504 from CloudFront | Container not running: Session Manager → `sudo docker ps -a`, `sudo docker logs app` |
 | Deploy says `/data (MySQL disk) is not mounted` | Session Manager → `sudo mount -a`, then `lsblk` to check the data disk is attached |
 | Restore a backup | Download from the backups bucket, then `gunzip -c file.sql.gz \| sudo docker exec -i -e MYSQL_PWD=<root password> mysql mysql -uroot` |
+| Site suddenly offline, email says budget action ran | The budget auto-stop triggered: check **Billing → Bills** for what cost money, then EC2 → select the server → **Instance state → Start** |
 | Images don't show | Check the S3 bucket has `storage/songs/...` objects |
 | `no space left on device` during `terraform init` | `rm -rf .terraform`, `export TF_DATA_DIR=/tmp/tfdata`, then `terraform init` again (see step 2) |
 | `EntityAlreadyExists` for the OIDC provider | Set `create_github_oidc_provider = false` in `terraform.tfvars` |

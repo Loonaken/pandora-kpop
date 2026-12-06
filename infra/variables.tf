@@ -52,8 +52,14 @@ variable "budget_alert_email" {
   default     = ""
 }
 
+variable "stop_server_at_budget" {
+  description = "Automatically stop the EC2 server when the month's cost reaches 100% of the budget."
+  type        = bool
+  default     = true
+}
+
 variable "monthly_budget_usd" {
-  description = "Monthly cost (USD) that triggers the alert email (at 80%)."
+  description = "Monthly budget (USD): email at 80%, server auto-stop at 100%."
   type        = string
   default     = "25"
 }
