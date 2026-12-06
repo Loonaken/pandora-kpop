@@ -1,6 +1,6 @@
-# A small VPC: two public subnets for the web server and two private subnets
-# for the database (RDS needs subnets in at least two Availability Zones).
-# No NAT gateway, to keep costs down.
+# A small VPC with two public subnets in two Availability Zones.
+# The server uses the first one; the second leaves room to add a load balancer
+# or a managed database later. No NAT gateway, to keep costs down.
 
 data "aws_availability_zones" "available" {
   state = "available"
@@ -29,14 +29,6 @@ resource "aws_subnet" "public" {
   availability_zone       = local.azs[count.index]
   map_public_ip_on_launch = true
   tags                    = { Name = "${var.project_name}-public-${count.index}" }
-}
-
-resource "aws_subnet" "private" {
-  count             = 2
-  vpc_id            = aws_vpc.main.id
-  cidr_block        = cidrsubnet(aws_vpc.main.cidr_block, 8, count.index + 10)
-  availability_zone = local.azs[count.index]
-  tags              = { Name = "${var.project_name}-private-${count.index}" }
 }
 
 resource "aws_route_table" "public" {
@@ -83,19 +75,5 @@ resource "aws_security_group" "web" {
     to_port     = 0
     protocol    = "-1"
     cidr_blocks = ["0.0.0.0/0"]
-  }
-}
-
-resource "aws_security_group" "db" {
-  name        = "${var.project_name}-db"
-  description = "MySQL: only from the web server"
-  vpc_id      = aws_vpc.main.id
-
-  ingress {
-    description     = "MySQL from web server"
-    from_port       = 3306
-    to_port         = 3306
-    protocol        = "tcp"
-    security_groups = [aws_security_group.web.id]
   }
 }

@@ -1,38 +1,59 @@
-# Managed MySQL (RDS) in the private subnets. Not reachable from the internet.
+# MySQL runs in a Docker container on the EC2 server (instead of RDS) to keep
+# the monthly cost low. To keep the data safe:
+#   1. MySQL's data lives on its OWN EBS disk, separate from the server.
+#      If the server is replaced, the new one re-attaches the same disk.
+#   2. A daily backup (mysqldump) is uploaded to a private S3 bucket.
 
 resource "random_password" "db" {
   length  = 24
   special = false
 }
 
-resource "aws_db_subnet_group" "main" {
-  name       = "${var.project_name}-db"
-  subnet_ids = aws_subnet.private[*].id
+resource "random_password" "db_root" {
+  length  = 24
+  special = false
 }
 
-resource "aws_db_instance" "mysql" {
-  identifier     = "${var.project_name}-db"
-  engine         = "mysql"
-  engine_version = "8.0"
-  instance_class = var.db_instance_class
+# --- Separate data disk --------------------------------------------------------
+resource "aws_ebs_volume" "mysql_data" {
+  availability_zone = aws_subnet.public[0].availability_zone
+  size              = var.mysql_volume_size_gb
+  type              = "gp3"
+  encrypted         = true
+  tags              = { Name = "${var.project_name}-mysql-data" }
+}
 
-  allocated_storage = 20
-  storage_type      = "gp3"
-  storage_encrypted = true
+resource "aws_volume_attachment" "mysql_data" {
+  device_name = "/dev/sdf"
+  volume_id   = aws_ebs_volume.mysql_data.id
+  instance_id = aws_instance.web.id
+  # Stop the server before detaching so MySQL shuts down cleanly first.
+  stop_instance_before_detaching = true
+}
 
-  db_name  = "pandora"
-  username = "pandora"
-  password = random_password.db.result
+# --- Daily backups -------------------------------------------------------------
+resource "aws_s3_bucket" "backups" {
+  bucket        = "${var.project_name}-backups-${random_id.suffix.hex}"
+  force_destroy = true # portfolio setting: lets `terraform destroy` remove it
+}
 
-  db_subnet_group_name   = aws_db_subnet_group.main.name
-  vpc_security_group_ids = [aws_security_group.db.id]
-  publicly_accessible    = false
-  multi_az               = false
+resource "aws_s3_bucket_public_access_block" "backups" {
+  bucket                  = aws_s3_bucket.backups.id
+  block_public_acls       = true
+  block_public_policy     = true
+  ignore_public_acls      = true
+  restrict_public_buckets = true
+}
 
-  backup_retention_period = 1
-  # Portfolio setting: lets `terraform destroy` remove everything cleanly.
-  # For a real production system, take a final snapshot and enable deletion protection.
-  skip_final_snapshot = true
-  deletion_protection = false
-  apply_immediately   = true
+resource "aws_s3_bucket_lifecycle_configuration" "backups" {
+  bucket = aws_s3_bucket.backups.id
+
+  rule {
+    id     = "expire-old-backups"
+    status = "Enabled"
+    filter {}
+    expiration {
+      days = var.backup_retention_days
+    }
+  }
 }

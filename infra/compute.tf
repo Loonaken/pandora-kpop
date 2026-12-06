@@ -9,7 +9,8 @@ data "aws_ssm_parameter" "al2023_ami" {
 data "aws_caller_identity" "current" {}
 
 locals {
-  ssm_prefix = "/${var.project_name}/env"
+  ssm_prefix       = "/${var.project_name}/env"
+  ssm_mysql_prefix = "/${var.project_name}/mysql"
 }
 
 # --- IAM role for the server -------------------------------------------------
@@ -42,7 +43,13 @@ data "aws_iam_policy_document" "web" {
   statement {
     sid       = "ReadAppConfig"
     actions   = ["ssm:GetParametersByPath", "ssm:GetParameters", "ssm:GetParameter"]
-    resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter${local.ssm_prefix}*"]
+    resources = ["arn:aws:ssm:${var.aws_region}:${data.aws_caller_identity.current.account_id}:parameter/${var.project_name}/*"]
+  }
+
+  statement {
+    sid       = "UploadBackups"
+    actions   = ["s3:PutObject"]
+    resources = ["${aws_s3_bucket.backups.arn}/*"]
   }
 
   statement {
@@ -78,9 +85,12 @@ resource "aws_instance" "web" {
   iam_instance_profile   = aws_iam_instance_profile.web.name
 
   user_data = templatefile("${path.module}/templates/user_data.sh.tftpl", {
-    region     = var.aws_region
-    ecr_url    = aws_ecr_repository.app.repository_url
-    ssm_prefix = local.ssm_prefix
+    region           = var.aws_region
+    ecr_url          = aws_ecr_repository.app.repository_url
+    ssm_prefix       = local.ssm_prefix
+    ssm_mysql_prefix = local.ssm_mysql_prefix
+    data_volume_id   = replace(aws_ebs_volume.mysql_data.id, "-", "")
+    backup_bucket    = aws_s3_bucket.backups.bucket
   })
   user_data_replace_on_change = true
 
@@ -91,7 +101,7 @@ resource "aws_instance" "web" {
   }
 
   root_block_device {
-    volume_size = 20
+    volume_size = 16
     volume_type = "gp3"
     encrypted   = true
   }
@@ -130,10 +140,10 @@ locals {
     APP_URL               = local.site_url
     LOG_CHANNEL           = "stderr"
     DB_CONNECTION         = "mysql"
-    DB_HOST               = aws_db_instance.mysql.address
-    DB_PORT               = tostring(aws_db_instance.mysql.port)
-    DB_DATABASE           = aws_db_instance.mysql.db_name
-    DB_USERNAME           = aws_db_instance.mysql.username
+    DB_HOST               = "mysql" # the MySQL container's name on the Docker network
+    DB_PORT               = "3306"
+    DB_DATABASE           = "pandora"
+    DB_USERNAME           = "pandora"
     FILESYSTEM_DISK       = "s3"
     AWS_DEFAULT_REGION    = var.aws_region
     AWS_BUCKET            = aws_s3_bucket.media.bucket
@@ -159,6 +169,13 @@ resource "aws_ssm_parameter" "env" {
   name     = "${local.ssm_prefix}/${each.key}"
   type     = "String"
   value    = each.value
+}
+
+# MySQL root password: kept apart from the app's settings.
+resource "aws_ssm_parameter" "mysql_root" {
+  name  = "${local.ssm_mysql_prefix}/ROOT_PASSWORD"
+  type  = "SecureString"
+  value = random_password.db_root.result
 }
 
 resource "aws_ssm_parameter" "secret" {

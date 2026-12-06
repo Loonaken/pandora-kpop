@@ -3,9 +3,11 @@
 # If you forked the repo, change this to your fork, e.g. "SmileyK-0/pandora-kpop".
 github_repository = "Loonaken/pandora-kpop"
 
-# Get an email when the monthly bill passes 80% of monthly_budget_usd.
+# Budget safety net: email at 90% of monthly_budget_usd, and the server is
+# stopped automatically at 100%. A normal month is about $17.
 budget_alert_email = "you@example.com"
-# monthly_budget_usd = "40"
+monthly_budget_usd = "20"
+# stop_server_at_budget = false   # email only, never auto-stop
 
 # Only if your AWS account already has GitHub's OIDC provider:
 # create_github_oidc_provider = false
