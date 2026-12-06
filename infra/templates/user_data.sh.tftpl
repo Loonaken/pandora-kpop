@@ -1,0 +1,48 @@
+#!/bin/bash
+# Runs once when the EC2 server is first created.
+set -euxo pipefail
+
+dnf install -y docker
+systemctl enable --now docker
+
+mkdir -p /opt/app
+
+# deploy.sh: called by GitHub Actions (via SSM Run Command) with an image tag.
+cat > /opt/app/deploy.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+TAG="$${1:-latest}"
+REGION="${region}"
+IMAGE="${ecr_url}:$${TAG}"
+
+# 1. Log in to the private ECR registry using the server's IAM role.
+aws ecr get-login-password --region "$REGION" \
+  | docker login --username AWS --password-stdin "$${IMAGE%%/*}"
+
+# 2. Build the .env file from SSM Parameter Store (secrets stay out of Git).
+umask 077
+aws ssm get-parameters-by-path --region "$REGION" --path "${ssm_prefix}/" \
+  --with-decryption --query 'Parameters[*].[Name,Value]' --output text \
+  | while IFS=$'\t' read -r name value; do echo "$${name##*/}=$${value}"; done \
+  > /opt/app/.env
+
+# 3. Swap the running container for the new image.
+docker pull "$IMAGE"
+docker rm -f app 2>/dev/null || true
+docker run -d --name app --restart unless-stopped -p 80:80 \
+  --env-file /opt/app/.env "$IMAGE"
+
+# 4. Wait until the app answers, then clean up old images.
+for i in $(seq 1 30); do
+  if curl -fsS http://localhost/up >/dev/null; then
+    echo "Deployed $IMAGE"
+    docker image prune -af >/dev/null || true
+    exit 0
+  fi
+  sleep 3
+done
+echo "App did not become healthy. Recent logs:"
+docker logs --tail 80 app
+exit 1
+SCRIPT
+chmod +x /opt/app/deploy.sh

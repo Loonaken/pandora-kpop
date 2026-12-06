@@ -1,0 +1,77 @@
+name: Deploy to AWS
+
+# Every push to main: build the Docker image, push it to ECR, then tell the
+# EC2 server (through SSM Run Command) to pull and run the new image.
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "**.md"
+      - "docs/**"
+      - "infra/**"
+  workflow_dispatch:
+
+permissions:
+  id-token: write # lets the job get an OIDC token for AWS (no stored keys)
+  contents: read
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    # Skips quietly until the AWS side exists and the repo variables are set.
+    if: ${{ vars.AWS_ROLE_ARN != '' }}
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Log in to AWS (OIDC)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push image
+        env:
+          IMAGE: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}
+        run: |
+          docker build -t "$IMAGE:${GITHUB_SHA}" -t "$IMAGE:latest" .
+          docker push "$IMAGE:${GITHUB_SHA}"
+          docker push "$IMAGE:latest"
+
+      - name: Upload sample images to S3
+        # The seeders point at these files, so make sure they exist in the bucket.
+        run: aws s3 sync storage/app/public/songs "s3://${{ vars.S3_MEDIA_BUCKET }}/storage/songs" --exclude ".DS_Store" --size-only
+
+      - name: Deploy on EC2 via SSM
+        run: |
+          command_id=$(aws ssm send-command \
+            --instance-ids "${{ vars.EC2_INSTANCE_ID }}" \
+            --document-name AWS-RunShellScript \
+            --comment "Deploy ${GITHUB_SHA::7}" \
+            --parameters "commands=[\"/opt/app/deploy.sh ${GITHUB_SHA}\"]" \
+            --query Command.CommandId --output text)
+          echo "SSM command: $command_id"
+
+          # Wait (up to 10 minutes) for the script to finish, then show its output.
+          for i in $(seq 1 120); do
+            sleep 5
+            result=$(aws ssm get-command-invocation --command-id "$command_id" \
+              --instance-id "${{ vars.EC2_INSTANCE_ID }}" 2>/dev/null) || continue
+            case $(echo "$result" | jq -r '.Status') in
+              Pending|InProgress|Delayed) continue ;;
+              *) break ;;
+            esac
+          done
+          echo "$result" | jq -r '.StandardOutputContent'
+          echo "$result" | jq -r '.StandardErrorContent' >&2
+          status=$(echo "$result" | jq -r '.Status')
+          echo "Status: $status"
+          [ "$status" = "Success" ]
