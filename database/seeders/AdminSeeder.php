@@ -19,7 +19,8 @@ class AdminSeeder extends Seeder
         DB::table('admins')->insert([
             'name'=>'test',
             'email'=>'test@test.com',
-            'password'=>Hash::make('password123'),
+            // 本番では環境変数 ADMIN_SEED_PASSWORD を使う（公開サイトで既知のパスワードを避けるため）
+            'password'=>Hash::make(env('ADMIN_SEED_PASSWORD', 'password123')),
             'created_at'=>'2022/12/24 12:18:11'
     ]);
     }

@@ -1,3 +1,22 @@
+# Pandora K-pop
+
+## 本番環境（AWS） / Production on AWS
+
+Laravel 10 アプリを AWS にデプロイしています。インフラはすべて Terraform で管理し、`main` へのプッシュで GitHub Actions が自動デプロイします。
+
+- **Compute:** EC2 (Docker) · **DB:** RDS for MySQL · **Storage:** S3 · **CDN/HTTPS:** CloudFront
+- **CI/CD:** GitHub Actions → ECR → SSM Run Command（OIDC 認証、アクセスキー不使用）
+- **IaC:** Terraform（[`infra/`](infra)）
+- 手順書 / Step-by-step guide: [docs/aws-deploy-guide.md](docs/aws-deploy-guide.md)
+
+```
+Visitor ─HTTPS─▶ CloudFront ─▶ EC2 (Docker: Laravel) ─▶ RDS MySQL (private)
+                     └─ /storage/* ─▶ S3 (images)
+git push ─▶ GitHub Actions ─OIDC─▶ ECR ─▶ SSM ─▶ EC2
+```
+
+## ローカル開発
+
 
 ## インストール方法
 ```

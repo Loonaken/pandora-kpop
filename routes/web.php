@@ -58,3 +58,6 @@ Route::resource('comments', CommentController::class)
 
 
 require __DIR__.'/auth.php';
+
+// Health check used by Docker and the deploy workflow (no database needed).
+Route::get('/up', fn () => response('OK', 200))->name('health');

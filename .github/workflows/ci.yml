@@ -1,0 +1,43 @@
+name: CI
+
+# Checks on every pull request: the Docker image builds, and the Terraform
+# code is formatted and valid. Nothing is deployed and no AWS access is needed.
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  docker-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build production image
+        run: docker build -t pandora-kpop:ci .
+      - name: Smoke test (container starts and answers /up)
+        run: |
+          docker run -d --name app -p 8080:80 \
+            -e APP_KEY="base64:$(openssl rand -base64 32)" \
+            -e APP_ENV=production -e RUN_MIGRATIONS=false \
+            -e LOG_CHANNEL=stderr pandora-kpop:ci
+          for i in $(seq 1 20); do
+            curl -fsS http://localhost:8080/up && exit 0
+            sleep 2
+          done
+          docker logs app
+          exit 1
+
+  terraform:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: infra
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive
+      - run: terraform init -backend=false
+      - run: terraform validate
