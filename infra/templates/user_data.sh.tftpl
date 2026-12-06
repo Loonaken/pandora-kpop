@@ -1,13 +1,34 @@
 #!/bin/bash
-# Runs once when the EC2 server is first created.
+# Runs once when an EC2 server is first created (also after a replacement).
 set -euxo pipefail
 
+# --- Docker ---------------------------------------------------------------------
 dnf install -y docker
 systemctl enable --now docker
 
+# --- 2 GB swap file, so Laravel + MySQL fit comfortably on a 1 GB server ---------
+if [ ! -f /swapfile ]; then
+  dd if=/dev/zero of=/swapfile bs=1M count=2048
+  chmod 600 /swapfile
+  mkswap /swapfile
+fi
+swapon /swapfile || true
+grep -q '^/swapfile' /etc/fstab || echo '/swapfile swap swap defaults 0 0' >> /etc/fstab
+
+# --- MySQL data disk (separate EBS volume, attached by Terraform) ----------------
+DISK=/dev/disk/by-id/nvme-Amazon_Elastic_Block_Store_${data_volume_id}
+for i in $(seq 1 60); do [ -e "$DISK" ] && break; sleep 5; done
+[ -e "$DISK" ] || { echo "data disk never appeared"; exit 1; }
+# Format only if the disk is brand new. A re-attached disk keeps its data.
+blkid "$DISK" || mkfs -t xfs "$DISK"
+mkdir -p /data
+grep -q ' /data ' /etc/fstab || echo "$DISK /data xfs defaults,nofail 0 2" >> /etc/fstab
+mount -a
+mkdir -p /data/mysql
+
 mkdir -p /opt/app
 
-# deploy.sh: called by GitHub Actions (via SSM Run Command) with an image tag.
+# --- deploy.sh: called by GitHub Actions (via SSM Run Command) with an image tag --
 cat > /opt/app/deploy.sh <<'SCRIPT'
 #!/bin/bash
 set -euo pipefail
@@ -15,28 +36,50 @@ TAG="$${1:-latest}"
 REGION="${region}"
 IMAGE="${ecr_url}:$${TAG}"
 
-# 1. Log in to the private ECR registry using the server's IAM role.
-aws ecr get-login-password --region "$REGION" \
-  | docker login --username AWS --password-stdin "$${IMAGE%%/*}"
+# Never start MySQL on the root disk by mistake.
+mountpoint -q /data || { echo "/data (MySQL disk) is not mounted"; exit 1; }
 
-# 2. Build the .env file from SSM Parameter Store (secrets stay out of Git).
+# 1. Settings from SSM Parameter Store (secrets stay out of Git).
 umask 077
 aws ssm get-parameters-by-path --region "$REGION" --path "${ssm_prefix}/" \
   --with-decryption --query 'Parameters[*].[Name,Value]' --output text \
   | while IFS=$'\t' read -r name value; do echo "$${name##*/}=$${value}"; done \
   > /opt/app/.env
+set -a; . /opt/app/.env; set +a
+ROOT_PW=$(aws ssm get-parameter --region "$REGION" --name "${ssm_mysql_prefix}/ROOT_PASSWORD" \
+  --with-decryption --query Parameter.Value --output text)
 
-# 3. Swap the running container for the new image.
+# 2. Make sure MySQL is running (data on the separate disk).
+docker network inspect app >/dev/null 2>&1 || docker network create app
+if ! docker ps --format '{{.Names}}' | grep -qx mysql; then
+  docker rm -f mysql 2>/dev/null || true
+  docker run -d --name mysql --network app --restart unless-stopped \
+    -v /data/mysql:/var/lib/mysql \
+    -e MYSQL_ROOT_PASSWORD="$ROOT_PW" \
+    -e MYSQL_DATABASE="$DB_DATABASE" \
+    -e MYSQL_USER="$DB_USERNAME" \
+    -e MYSQL_PASSWORD="$DB_PASSWORD" \
+    mysql:8.0 \
+    --innodb-buffer-pool-size=128M --performance-schema=OFF --max-connections=50
+fi
+for i in $(seq 1 60); do
+  docker exec -e MYSQL_PWD="$ROOT_PW" mysql mysqladmin ping -uroot --silent 2>/dev/null && break
+  sleep 3
+done
+
+# 3. Log in to ECR with the server's IAM role and swap in the new app image.
+aws ecr get-login-password --region "$REGION" \
+  | docker login --username AWS --password-stdin "$${IMAGE%%/*}"
 docker pull "$IMAGE"
 docker rm -f app 2>/dev/null || true
-docker run -d --name app --restart unless-stopped -p 80:80 \
+docker run -d --name app --network app --restart unless-stopped -p 80:80 \
   --env-file /opt/app/.env "$IMAGE"
 
 # 4. Wait until the app answers, then clean up old images.
 for i in $(seq 1 30); do
   if curl -fsS http://localhost/up >/dev/null; then
     echo "Deployed $IMAGE"
-    docker image prune -af >/dev/null || true
+    docker image prune -f >/dev/null || true
     exit 0
   fi
   sleep 3
@@ -46,3 +89,42 @@ docker logs --tail 80 app
 exit 1
 SCRIPT
 chmod +x /opt/app/deploy.sh
+
+# --- backup.sh: daily mysqldump to S3 ---------------------------------------------
+cat > /opt/app/backup.sh <<'SCRIPT'
+#!/bin/bash
+set -euo pipefail
+ROOT_PW=$(aws ssm get-parameter --region "${region}" --name "${ssm_mysql_prefix}/ROOT_PASSWORD" \
+  --with-decryption --query Parameter.Value --output text)
+KEY="mysql/$(date -u +%Y-%m-%d_%H%M).sql.gz"
+docker exec -e MYSQL_PWD="$ROOT_PW" mysql \
+  mysqldump -uroot --single-transaction --routines --all-databases \
+  | gzip | aws s3 cp - "s3://${backup_bucket}/$KEY"
+echo "Backup uploaded: s3://${backup_bucket}/$KEY"
+SCRIPT
+chmod +x /opt/app/backup.sh
+
+cat > /etc/systemd/system/mysql-backup.service <<'UNIT'
+[Unit]
+Description=Back up MySQL to S3
+After=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/opt/app/backup.sh
+UNIT
+
+cat > /etc/systemd/system/mysql-backup.timer <<'UNIT'
+[Unit]
+Description=Daily MySQL backup (03:00 Japan time)
+
+[Timer]
+OnCalendar=*-*-* 18:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+UNIT
+
+systemctl daemon-reload
+systemctl enable --now mysql-backup.timer

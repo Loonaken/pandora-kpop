@@ -29,15 +29,21 @@ variable "create_github_oidc_provider" {
 }
 
 variable "instance_type" {
-  description = "EC2 size for the web server."
+  description = "EC2 size. t3.micro (1 GB) runs Laravel + MySQL with a swap file; use t3.small for more headroom."
   type        = string
   default     = "t3.micro"
 }
 
-variable "db_instance_class" {
-  description = "RDS size for MySQL."
-  type        = string
-  default     = "db.t4g.micro"
+variable "mysql_volume_size_gb" {
+  description = "Size of the separate EBS disk that holds the MySQL data."
+  type        = number
+  default     = 8
+}
+
+variable "backup_retention_days" {
+  description = "How many days of daily MySQL backups to keep in S3."
+  type        = number
+  default     = 14
 }
 
 variable "budget_alert_email" {
@@ -49,5 +55,5 @@ variable "budget_alert_email" {
 variable "monthly_budget_usd" {
   description = "Monthly cost (USD) that triggers the alert email (at 80%)."
   type        = string
-  default     = "40"
+  default     = "25"
 }
