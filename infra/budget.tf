@@ -1,7 +1,7 @@
 # Cost safety net (only created when budget_alert_email is set).
 #
 # AWS has no hard spending cap, so this does the next best thing:
-#   - at 80% of the monthly budget: email warning
+#   - at 90% of the monthly budget: email warning
 #   - at 100%: AWS automatically STOPS the EC2 server and emails you
 # The site is offline until you start the server again (EC2 console -> Start).
 # Disks and the public IP still cost a little while stopped (~$6/month).
@@ -21,7 +21,7 @@ resource "aws_budgets_budget" "monthly" {
 
   notification {
     comparison_operator        = "GREATER_THAN"
-    threshold                  = 80
+    threshold                  = 90
     threshold_type             = "PERCENTAGE"
     notification_type          = "ACTUAL"
     subscriber_email_addresses = [var.budget_alert_email]

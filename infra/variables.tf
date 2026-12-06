@@ -59,7 +59,7 @@ variable "stop_server_at_budget" {
 }
 
 variable "monthly_budget_usd" {
-  description = "Monthly budget (USD): email at 80%, server auto-stop at 100%."
+  description = "Monthly budget (USD): email at 90%, server auto-stop at 100%."
   type        = string
-  default     = "25"
+  default     = "20"
 }

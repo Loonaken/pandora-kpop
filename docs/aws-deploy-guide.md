@@ -93,7 +93,7 @@ When it finishes it prints `site_url` and `github_variables`. Keep this tab open
 > Terraform remembers what it created in `terraform.tfstate` inside this CloudShell folder. Don't delete
 > the folder. (A good "next step" to mention in interviews: move the state to an S3 backend.)
 
-If you set `budget_alert_email`, you also get a **cost safety net**: an email at 80% of `monthly_budget_usd`,
+If you set `budget_alert_email`, you also get a **cost safety net**: an email at 90% of `monthly_budget_usd` (default $20),
 and at 100% AWS **automatically stops the EC2 server** (site offline until you start it again in the EC2 console).
 AWS has no hard spending cap, so this is the closest thing to one. Billing data lags a few hours, and the disks and
 public IP still cost ~$6/month while stopped. Set `stop_server_at_budget = false` if you only want emails.
